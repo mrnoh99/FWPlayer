@@ -1311,12 +1311,12 @@
         }
       }
     },
-    "The PIN is fixed. FWPlayer Remote uses it automatically, so remotes connect without entering it.": {
+    "The PIN is fixed. Enter it once in FWPlayer Remote; it is remembered after that.": {
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "PIN은 고정되어 있습니다. FWPlayer Remote가 자동으로 사용하므로 입력하지 않아도 연결됩니다."
+            "value": "PIN은 고정되어 있습니다. FWPlayer Remote에 한 번만 입력하면 이후에는 기억됩니다."
           }
         }
       }

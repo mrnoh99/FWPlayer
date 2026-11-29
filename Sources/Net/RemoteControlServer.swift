@@ -28,7 +28,7 @@ final class RemoteControlServer: ObservableObject {
     private let deviceName: String
     private let bonjourName: String
     /// The 4-digit PIN a remote enters once to pair (the remote then remembers it).
-    /// Fixed to `fixedPIN` so every remote (FWPlayer Remote tries it automatically) can pair.
+    /// Fixed to `fixedPIN`, so the same PIN always works on every FWPlayer.
     @Published private(set) var displayPIN: String
     /// The pairing PIN, always the same on every FWPlayer.
     static let fixedPIN = "4822"

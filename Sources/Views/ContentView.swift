@@ -316,7 +316,7 @@ struct ContentView: View {
                             .textSelection(.enabled)
                         Spacer()
                     }
-                    Text("The PIN is fixed. FWPlayer Remote uses it automatically, so remotes connect without entering it.")
+                    Text("The PIN is fixed. Enter it once in FWPlayer Remote; it is remembered after that.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 } else {
