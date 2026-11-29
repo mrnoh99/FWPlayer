@@ -315,10 +315,8 @@ struct ContentView: View {
                             .font(.title3.monospacedDigit().weight(.semibold))
                             .textSelection(.enabled)
                         Spacer()
-                        Button("New PIN") { remoteServer.newPIN() }
-                            .buttonStyle(.borderless)
                     }
-                    Text("Enter this PIN once in FWPlayer Remote; it is remembered after that. A new PIN makes every remote pair again.")
+                    Text("The PIN is fixed. FWPlayer Remote uses it automatically, so remotes connect without entering it.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 } else {

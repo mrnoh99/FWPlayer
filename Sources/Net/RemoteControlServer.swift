@@ -28,8 +28,10 @@ final class RemoteControlServer: ObservableObject {
     private let deviceName: String
     private let bonjourName: String
     /// The 4-digit PIN a remote enters once to pair (the remote then remembers it).
-    /// Kept across launches so paired remotes keep connecting; `newPIN()` revokes them.
+    /// Fixed to `fixedPIN` so every remote (FWPlayer Remote tries it automatically) can pair.
     @Published private(set) var displayPIN: String
+    /// The pairing PIN, always the same on every FWPlayer.
+    static let fixedPIN = "4822"
     private static let pinKey = "remotePIN"
 
     /// When on, a remote must pair with the PIN before it can see or control anything.
@@ -77,22 +79,11 @@ final class RemoteControlServer: ObservableObject {
         self.artwork = artwork
         self.deviceName = HostDeviceName.current
         self.bonjourName = HostDeviceName.bonjourServiceName
-        let pin: String
-        if let saved = UserDefaults.standard.string(forKey: Self.pinKey), saved.count == 4 {
-            pin = saved
-        } else {
-            pin = Self.makePIN()
-            UserDefaults.standard.set(pin, forKey: Self.pinKey)
-        }
+        // The PIN is fixed; a random PIN saved by an older version is replaced.
+        let pin = Self.fixedPIN
+        UserDefaults.standard.set(pin, forKey: Self.pinKey)
         self.displayPIN = pin
         self.requiresPIN = UserDefaults.standard.object(forKey: Self.requiresPINKey) as? Bool ?? true
-    }
-
-    /// Replaces the PIN; every remote has to pair again.
-    func newPIN() {
-        displayPIN = Self.makePIN()
-        UserDefaults.standard.set(displayPIN, forKey: Self.pinKey)
-        disconnectAll()
     }
 
     /// Drops every remote; they reconnect on their own and pair if a PIN is required.
@@ -677,7 +668,4 @@ final class RemoteControlServer: ObservableObject {
         return parentEntries.contains { $0.kind == .directory && $0.path == path && $0.name == name }
     }
 
-    private static func makePIN() -> String {
-        String(format: "%04d", Int.random(in: 0...9999))
-    }
 }
