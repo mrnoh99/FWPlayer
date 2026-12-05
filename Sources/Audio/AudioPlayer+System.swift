@@ -120,6 +120,7 @@ extension AudioPlayer {
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
         case .began:
+            if !isPlaying { keepAlive.markStopped() }
             // The system has already paused our audio; mirror that in our state
             // and remember we should resume when the interruption ends.
             wasPlayingBeforeInterruption = isPlaying
@@ -143,6 +144,8 @@ extension AudioPlayer {
                 }
             }
             wasPlayingBeforeInterruption = false
+            // Idle in the background: another app's audio may have stopped the silent keep-alive.
+            updateBackgroundKeepAlive()
         @unknown default:
             break
         }
