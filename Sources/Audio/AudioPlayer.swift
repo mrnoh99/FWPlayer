@@ -1718,8 +1718,15 @@ final class BackgroundAudioKeepAlive {
 
     func start() {
         queue.async { [self] in
-            guard !active else { return }
+            // `active` can be stale: another app's audio (e.g. Apple Music started from the remote)
+            // interrupts the silent player without telling us. Trust the player, not the flag.
+            if active, player?.isPlaying == true { return }
             active = true
+            // Stay mixable while idle so another app's playback neither stops us nor gets stopped by us.
+            // Real playback restores the exclusive category in `stop()` / `configureAudioSession()`.
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try? session.setActive(true)
             if player == nil { player = Self.makeSilentPlayer() }
             player?.numberOfLoops = -1
             player?.volume = 0
@@ -1727,13 +1734,21 @@ final class BackgroundAudioKeepAlive {
         }
     }
 
+    /// The system stopped the silent player for us (interruption); allow `start()` to run again.
+    func markStopped() {
+        queue.async { [self] in active = false }
+    }
+
     func stop() {
         queue.async { [self] in
-            guard active else { return }
+            let wasMixing = AVAudioSession.sharedInstance().categoryOptions.contains(.mixWithOthers)
+            guard active || wasMixing else { return }
             active = false
             player?.stop()
             // Keep the (cheap) player instance around for fast restarts.
             player?.currentTime = 0
+            // Back to the exclusive category real playback needs (bit-perfect output to the DAC).
+            if wasMixing { try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default) }
         }
     }
 
