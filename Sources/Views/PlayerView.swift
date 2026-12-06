@@ -482,7 +482,12 @@ struct PlayerView: View {
     /// Whether the DAC runs at the track's own sample rate (no resampling by the system).
     @ViewBuilder
     private var rateMatchBadge: some View {
-        if let output = player.outputSampleRate, let file = player.currentTrack?.sampleRate {
+        if let reduction = player.rateReduction {
+            Label("Reduced \(AudioFormatReader.formatSampleRate(reduction.from)) → \(AudioFormatReader.formatSampleRate(reduction.to)) · not bit-perfect",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.caption2)
+                .foregroundStyle(.orange)
+        } else if let output = player.outputSampleRate, let file = player.currentTrack?.sampleRate {
             if !player.isOutputRateMismatched {
                 Label("Matches track · \(AudioFormatReader.formatSampleRate(output))", systemImage: "checkmark.seal.fill")
                     .font(.caption2)

@@ -226,6 +226,13 @@ final class AudioPlayer: NSObject, ObservableObject {
     /// The hardware output rate after the last format request. On Mac Catalyst
     /// this is the default output device's nominal rate (Core Audio).
     @Published private(set) var outputSampleRate: Double?
+    /// Set while a high-rate file plays reduced to the device's lower rate (the output wouldn't switch):
+    /// not bit-perfect, so the player says so.
+    struct RateReduction: Equatable {
+        var from: Double
+        var to: Double
+    }
+    @Published private(set) var rateReduction: RateReduction?
     /// Mac: the output device's name and its highest sample rate, for the mismatch notice.
     @Published private(set) var outputDeviceSummary: String?
     @Published private(set) var outputDeviceMaxRate: Double?
@@ -951,6 +958,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         player = nil
         dopLabel = nil
         dsdPCMLabel = nil
+        rateReduction = nil
         timeOffset = 0
         ticker?.cancel()
         cleanupTemp()
@@ -1139,10 +1147,20 @@ final class AudioPlayer: NSObject, ObservableObject {
         // The background keep-alive is a silent 44.1 kHz stream; left running it would pin the
         // hardware to that rate (and block re-activation). It stops on the same serial queue.
         keepAlive.stop()
-        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
-            AudioSessionQueue.queue.async {
-                Self.setSessionRate(rate, channels: channels)
-                done.resume()
+        // Another app's session (e.g. Apple Music, just paused) can keep the hardware at its own rate
+        // for a while, so one request isn't always enough: ask again a few times, briefly apart,
+        // before giving up (the live engine then has to reduce the file to the device's rate).
+        for attempt in 0..<Self.rateRequestAttempts {
+            let reached = await withCheckedContinuation { (done: CheckedContinuation<Bool, Never>) in
+                AudioSessionQueue.queue.async {
+                    Self.setSessionRate(rate, channels: channels)
+                    done.resume(returning: abs(AVAudioSession.sharedInstance().sampleRate - rate) <= 1)
+                }
+            }
+            if reached || Task.isCancelled { break }
+            if attempt + 1 < Self.rateRequestAttempts {
+                DiagnosticsLog.log("rate", "output still at \(Int(AVAudioSession.sharedInstance().sampleRate)) Hz, asked for \(Int(rate)) — asking again (\(attempt + 2)/\(Self.rateRequestAttempts))")
+                try? await Task.sleep(nanoseconds: Self.rateRequestRetryDelay)
             }
         }
         #elseif targetEnvironment(macCatalyst)
@@ -1183,6 +1201,10 @@ final class AudioPlayer: NSObject, ObservableObject {
         }
     }
     #endif
+
+    /// How many times the output rate is requested before the file is reduced to whatever the device runs at.
+    private static let rateRequestAttempts = 5
+    private static let rateRequestRetryDelay: UInt64 = 350_000_000
 
     private func finishHardwareRateRequest(_ rate: Double) {
         refreshOutputSampleRate()
@@ -1468,6 +1490,12 @@ final class AudioPlayer: NSObject, ObservableObject {
         backend.volume = Float(effectiveVolume)
         DiagnosticsLog.log("play", "live engine: \(plan.label), output \(plan.outputRate) Hz\(plan.useDoP ? ", DoP" : "")"
                            + (backend.decimation > 1 ? " (file \(Int(backend.sourceRate)) Hz reduced ÷\(backend.decimation) to match the device)" : ""))
+        if backend.decimation > 1 {
+            rateReduction = RateReduction(from: backend.sourceRate, to: Double(plan.outputRate))
+            DiagnosticsLog.log("rate", "WARNING: \(Int(backend.sourceRate)) Hz file reduced to \(plan.outputRate) Hz — the output did not switch, so this is not bit-perfect")
+        } else {
+            rateReduction = nil
+        }
         player = backend
         duration = backend.duration
         currentTime = 0
