@@ -1357,7 +1357,7 @@ final class AudioPlayer: NSObject, ObservableObject {
         do { try backend.prepare() } catch {
             backend.stop()
             lastStreamFailure = error.localizedDescription
-            DiagnosticsLog.log("stream", "\(ext) engine could not start (output \(Int(outputSampleRate)) Hz): \(error.localizedDescription)")
+            DiagnosticsLog.log("stream", "\(ext) engine could not start (output \(outputSampleRate.map { Int($0) } ?? 0) Hz): \(error.localizedDescription)")
             return false
         }
         DiagnosticsLog.log("stream", "\(StreamedPCM.label(forExtension: ext)) streaming, \(Int(rate)) Hz, \(Int(decoder.durationSeconds)) s")
