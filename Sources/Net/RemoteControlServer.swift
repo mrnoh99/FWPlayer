@@ -564,7 +564,12 @@ final class RemoteControlServer: ObservableObject {
             history: Self.remoteTracks(player.history),
             errorMessage: player.errorMessage,
             audioFormat: player.currentTrack.flatMap { track in
-                track.sampleRate.map { AudioFormatReader.formatSampleRate($0) }
+                track.sampleRate.map { rate in
+                    // A file reduced to a lower output rate says so (the remote shows this line as is)
+                    let base = AudioFormatReader.formatSampleRate(rate)
+                    guard let reduction = player.rateReduction else { return base }
+                    return base + " → " + AudioFormatReader.formatSampleRate(reduction.to) + " (reduced)"
+                }
             },
             isShuffled: player.isShuffled,
             repeatMode: player.repeatMode.rawValue,

@@ -443,7 +443,12 @@ struct ContentView: View {
                 .font(.caption2)
                 .foregroundStyle(.orange)
         }
-        if let output = player.outputSampleRate {
+        if let reduction = player.rateReduction {
+            Label("This \(AudioFormatReader.formatSampleRate(reduction.from)) track is reduced to \(AudioFormatReader.formatSampleRate(reduction.to)) because the output did not switch to its rate, so it is not bit-perfect. Pause and play it again, or check that no other app is holding the audio output.",
+                  systemImage: "exclamationmark.triangle.fill")
+                .font(.caption2)
+                .foregroundStyle(.orange)
+        } else if let output = player.outputSampleRate {
             let outputText = AudioFormatReader.formatSampleRate(output)
             if player.isOutputRateMismatched, let file = player.currentTrack?.sampleRate {
                 // On a speaker/Bluetooth route the route warning above already
