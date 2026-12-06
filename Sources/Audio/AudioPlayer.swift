@@ -821,7 +821,12 @@ final class AudioPlayer: NSObject, ObservableObject {
                 } else if let cached = self.takeRecentlyPlayed(track.id) {
                     sourceURL = cached.url             // replayed from cache — no re-download
                 } else {
+                    let downloadStart = ProcessInfo.processInfo.systemUptime
+                    DiagnosticsLog.log("download", "fetching \"\(track.title)\" from \(track.sourceID)" + (self.lastStreamFailure.map { " (stream unavailable: \($0))" } ?? ""))
                     sourceURL = try await source.fileURL(forPath: track.path)
+                    let size = (try? FileManager.default.attributesOfItem(atPath: sourceURL.path))?[.size] as? Int64
+                    DiagnosticsLog.log("download", "fetched \"\(track.title)\" " + (size.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) + " " } ?? "")
+                                       + "in \(String(format: "%.1f", ProcessInfo.processInfo.systemUptime - downloadStart)) s")
                 }
                 try Task.checkCancellation()
                 if Task.isCancelled { source.releaseTemporaryURL(sourceURL); return }
@@ -859,6 +864,7 @@ final class AudioPlayer: NSObject, ObservableObject {
                     // Couldn't start live (e.g. the output can't carry it): convert instead.
                 }
 
+                DiagnosticsLog.log("play", "decoding \"\(track.title)\" [\(ext)] with Core Audio")
                 let playable: PlayableAudio
                 do {
                     // DSD goes out as DoP only to a USB DAC at full volume;
@@ -1320,6 +1326,8 @@ final class AudioPlayer: NSObject, ObservableObject {
     private func startStreamedFLAC(source: any FileSource, streaming: ByteStreamingSource, track: Track) async -> Bool {
         let decoder: StreamedPCMDecoder
         let ext = (track.path as NSString).pathExtension.lowercased()
+        let openStart = ProcessInfo.processInfo.systemUptime
+        DiagnosticsLog.log("stream", "opening \(ext) stream for \"\(track.title)\"")
         do {
             let stream = try await streaming.openByteStream(forPath: track.path)
             decoder = try await Self.blocking {
@@ -1330,16 +1338,28 @@ final class AudioPlayer: NSObject, ObservableObject {
             DiagnosticsLog.log("stream", "\(ext) stream could not start: \(error.localizedDescription)")
             return false
         }
-        guard !Task.isCancelled else { return false }
+        DiagnosticsLog.log("stream", "\(ext) opened in \(String(format: "%.1f", ProcessInfo.processInfo.systemUptime - openStart)) s: \(Int(decoder.sampleRate)) Hz, \(Int(decoder.durationSeconds)) s")
+        guard !Task.isCancelled else {
+            DiagnosticsLog.log("stream", "\(ext) stream cancelled before it started")
+            return false
+        }
         let rate = Double(decoder.sampleRate)
         let pcm = PCMSource(sampleRate: rate, durationSeconds: decoder.durationSeconds,
                             label: StreamedPCM.label(forExtension: ext),
                             next: { try decoder.nextSamples() },
                             seek: { try decoder.seek(toSeconds: $0) })
         await applyPreferredHardwareRateAsync(rate, channels: 2)
-        guard !Task.isCancelled else { return false }
+        guard !Task.isCancelled else {
+            DiagnosticsLog.log("stream", "\(ext) stream cancelled while setting the output rate")
+            return false
+        }
         let backend = DSDLivePlayback(pcm: pcm, hardwareRate: outputSampleRate)
-        do { try backend.prepare() } catch { backend.stop(); return false }
+        do { try backend.prepare() } catch {
+            backend.stop()
+            lastStreamFailure = error.localizedDescription
+            DiagnosticsLog.log("stream", "\(ext) engine could not start (output \(Int(outputSampleRate)) Hz): \(error.localizedDescription)")
+            return false
+        }
         DiagnosticsLog.log("stream", "\(StreamedPCM.label(forExtension: ext)) streaming, \(Int(rate)) Hz, \(Int(decoder.durationSeconds)) s")
         beginLiveDSD(backend, sourceURL: nil, track: track, sourceID: source.id)
         if !decoder.tags.isEmpty { applyStreamedTags(decoder.tags, trackID: track.id) }
