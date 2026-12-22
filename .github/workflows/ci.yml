@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, claude/zealous-lovelace-qv7tbb]
   pull_request:
 
 concurrency:
