@@ -14,7 +14,7 @@ over Wi‑Fi.
   are linked — see `project.yml`).
 - 🎚️ **Bit-perfect output for a USB DAC** — matches the audio hardware to each
   track's native sample rate (no resampling), unity gain, no time-stretch.
-  Turn on **Bit-Perfect Mode** (sidebar → Output) to lock the app volume at
+  Turn on **Bit-Perfect Mode** (Settings → Playback & Output) to lock the app volume at
   100% and see whether the DAC is actually running at the track's rate.
 - 🔊 **DSD (DSF / DFF)** — DSD64 / DSD128 are sent **bit-exact over DoP** to a
   USB DAC (volume locked at 100%; the system volume must be at maximum, and the

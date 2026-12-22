@@ -27,6 +27,9 @@ final class RemoteLink {
     var onMessage: (@MainActor (RemoteMessage) -> Void)?
     /// Called on the main actor whenever the underlying connection changes state.
     var onStateChange: (@MainActor (NWConnection.State) -> Void)?
+    /// Called on the main actor whenever bytes arrive, even part of a message, so a slow
+    /// transfer can be told from a dead link.
+    var onActivity: (@MainActor () -> Void)?
 
     init(connection: NWConnection) {
         self.connection = connection
@@ -72,6 +75,9 @@ final class RemoteLink {
             guard let self else { return }
             if let data, !data.isEmpty {
                 self.buffer.append(data)
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated { self?.onActivity?() }
+                }
                 guard self.drain() else {
                     self.buffer.removeAll()
                     self.connection.cancel()

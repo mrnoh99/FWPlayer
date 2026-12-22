@@ -39,6 +39,8 @@ struct NowPlayingBar: View {
         HStack(spacing: isWide ? 22 : 14) {
             transport
             trackCard
+                .padding(.bottom, 5)
+                .overlay(alignment: .bottom) { progressLine }
                 .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture(perform: onTap)
@@ -124,7 +126,9 @@ struct NowPlayingBar: View {
                 .accessibilityLabel("Cancel loading")
             } else {
                 Button { Haptics.tap(); Task { @MainActor in player.togglePlayPause() } } label: {
-                    Image(systemName: isPlaying ? "pause.fill" : "play.fill").font(.title)
+                    Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                        .font(.title)
+                        .contentTransition(.symbolEffect(.replace))
                 }
             }
 
@@ -141,8 +145,21 @@ struct NowPlayingBar: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressScaleStyle())
         .foregroundStyle(.primary)
+    }
+
+    /// How far the track has played (seek in the full player).
+    private var progressLine: some View {
+        GeometryReader { geo in
+            let fraction = duration.isFinite && duration > 0 ? min(max(currentTime / duration, 0), 1) : 0
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.12))
+                Capsule().fill(Color.accentColor).frame(width: geo.size.width * CGFloat(fraction))
+            }
+        }
+        .frame(height: 2.5)
+        .accessibilityHidden(true)
     }
 
     // MARK: - Track card (centre)

@@ -1,9 +1,8 @@
 import SwiftUI
 
-/// Full-screen player. On a wide screen (iPad / Mac Catalyst) it splits into the
-/// Apple Music landscape layout: artwork + transport on the left, the Up Next
-/// queue on the right. On iPhone it stays a single column and the queue is
-/// reached from the toolbar. A route button lets the user pick where audio plays.
+/// Full-screen player: a large cover on a backdrop tinted by it, the transport, and buttons for
+/// lyrics, output and the queue. On a wide screen (iPad / Mac Catalyst) lyrics or the queue open
+/// beside the player; on iPhone they open as sheets. The album's details follow below.
 struct PlayerView: View {
     @EnvironmentObject private var player: AudioPlayer
     @EnvironmentObject private var artwork: ArtworkStore
@@ -13,7 +12,6 @@ struct PlayerView: View {
 
     @State private var isLoading = false
     @State private var draggingUpcoming: Int?
-    @State private var title = "Not Playing"
     @State private var artist: String?
     @State private var album: String?
     @State private var year: String?
@@ -31,38 +29,71 @@ struct PlayerView: View {
     @State private var scrubTime: Double = 0
     @State private var isScrubbing = false
     @State private var trackToAdd: Track?
+    /// The same from inside the queue sheet, which has to present it itself.
+    @State private var queueTrackToAdd: Track?
     /// True when there's room for the two-pane (artwork + Up Next) layout. Based
     /// on actual width, since an iPad sheet reports a compact size class.
     @State private var isWide = false
     /// Whether the Apple Music Catalog details panel is expanded.
     @State private var detailsExpanded = false
-    @State private var lyricsExpanded = true
+
+    private enum Panel { case lyrics, queue }
+    /// What's open beside the player on a wide screen.
+    @State private var panel: Panel? = .queue
+    @State private var showingLyrics = false
+    @State private var showingQueue = false
+    /// The colour of the current cover, behind everything.
+    @State private var coverColor = ArtworkTheme.fallback
+
+    private var cover: UIImage? { player.currentTrack.flatMap { artwork.image(for: $0) } }
 
     var body: some View {
         GeometryReader { geo in
             VStack(spacing: 0) {
                 Capsule()
-                    .fill(Color.secondary.opacity(0.4))
+                    .fill(Color.white.opacity(0.35))
                     .frame(width: 40, height: 5)
                     .padding(.top, 8)
 
                 if isWide {
-                    HStack(alignment: .top, spacing: 24) {
-                        nowPlayingColumn
-                            .frame(width: 340)
-                        Divider()
-                        queueColumn
-                            .frame(maxWidth: .infinity)
+                    HStack(spacing: 32) {
+                        nowPlayingColumn(size: CGSize(width: panel == nil ? 560 : min(geo.size.width * 0.42, 500),
+                                                      height: geo.size.height - 45))
+                            .frame(width: panel == nil ? 560 : min(geo.size.width * 0.42, 500))
+                        if let panel {
+                            Group {
+                                switch panel {
+                                case .lyrics: lyricsContent
+                                case .queue: queueColumn.padding(16)
+                                }
+                            }
+                            .frame(maxWidth: 680, maxHeight: .infinity)
+                            .background(Color.black.opacity(0.28))
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            // Clear of the close button.
+                            .padding(.top, 36)
+                            .transition(.move(edge: .trailing).combined(with: .opacity))
+                        }
                     }
-                    .padding()
+                    .padding(.horizontal, 32)
+                    .padding(.vertical, 16)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .animation(.easeInOut(duration: 0.25), value: panel)
                 } else {
-                    nowPlayingColumn
-                        .padding()
+                    nowPlayingColumn(size: CGSize(width: geo.size.width - 52, height: geo.size.height - 13))
+                        .padding(.horizontal, 26)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .onAppear { isWide = geo.size.width > 680 }
             .onChange(of: geo.size.width) { _, width in isWide = width > 680 }
+        }
+        .foregroundStyle(.white)
+        .background { PlayerBackdrop(color: coverColor) }
+        // A new cover recolours the backdrop; until it arrives the last colour stays.
+        .task(id: cover.map { ObjectIdentifier($0) }) {
+            guard let cover, let color = await ArtworkTheme.color(of: cover) else { return }
+            coverColor = color
         }
         // An always-present close control: Mac Catalyst sheets don't swipe to
         // dismiss and show no drag indicator, so without this the full player
@@ -80,18 +111,16 @@ struct PlayerView: View {
             .keyboardShortcut(.cancelAction)
             .accessibilityLabel("Close")
         }
+        .environment(\.colorScheme, .dark)
         .presentationDragIndicator(.hidden)
-        .toolbar {
-            if !isWide, let onShowQueue, !player.queue.isEmpty {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        dismiss()
-                        onShowQueue()
-                    } label: {
-                        Label("Queue", systemImage: "list.bullet")
-                    }
+        .sheet(isPresented: $showingLyrics) {
+            panelSheet("Lyrics", isPresented: $showingLyrics) { lyricsContent }
+        }
+        .sheet(isPresented: $showingQueue) {
+            panelSheet("Queue", isPresented: $showingQueue) { queueColumn.padding() }
+                .sheet(item: $queueTrackToAdd) { track in
+                    AddToPlaylistView(track: track)
                 }
-            }
         }
         .sheet(item: $trackToAdd) { track in
             AddToPlaylistView(track: track)
@@ -104,23 +133,50 @@ struct PlayerView: View {
 
     // MARK: - Now Playing (left)
 
-    private var nowPlayingColumn: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                artworkView
+    /// The player fills the height it's given; the album's details follow when scrolled.
+    private func nowPlayingColumn(size: CGSize) -> some View {
+        let compact = size.height < 620
+        // The controls under the cover take about this much; the cover gets the rest.
+        let art = min(size.width - 8, max(150, size.height - (compact ? 330 : 380)), 460)
+        return ScrollView {
+            VStack(spacing: compact ? 12 : 20) {
+                Spacer(minLength: 0)
+                PlayerCover(image: cover, size: art, isPlaying: isPlaying, isLoading: isLoading)
                 infoRow
                 scrubber
                 transportControls
-                outputRow
+                actionRow
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: 520)
+            .frame(maxWidth: .infinity, minHeight: max(0, size.height))
+
+            VStack(spacing: 16) {
                 catalogSummary
-                lyricsPanel
                 catalogDetails
             }
-            .frame(maxWidth: 480)
-            .frame(maxWidth: .infinity)
-            .padding(.top, 4)
-            .padding(.bottom, 12)
+            .frame(maxWidth: 520)
+            .padding(.bottom, 24)
         }
+        .scrollIndicators(.hidden)
+    }
+
+    /// Lyrics and queue in a sheet of their own (iPhone).
+    private func panelSheet<Content: View>(_ title: LocalizedStringKey, isPresented: Binding<Bool>,
+                                           @ViewBuilder content: () -> Content) -> some View {
+        NavigationStack {
+            content()
+                .navigationTitle(title)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done") { isPresented.wrappedValue = false }
+                    }
+                }
+        }
+        .preferredColorScheme(.dark)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
     }
 
     // MARK: - Apple Music Catalog details
@@ -153,30 +209,28 @@ struct PlayerView: View {
     /// The track's lyrics. Time-synced lyrics follow playback (tap a line to play from
     /// there); plain lyrics are shown as text.
     @ViewBuilder
-    private var lyricsPanel: some View {
+    private var lyricsContent: some View {
         if let info = player.currentCatalogInfo, let plain = info.lyrics, !plain.isEmpty {
-            DisclosureGroup(isExpanded: $lyricsExpanded) {
-                Group {
-                    if let lines = info.syncedLyrics, !lines.isEmpty {
-                        SyncedLyricsView(lines: lines, time: currentTime) { time in
-                            Task { @MainActor in player.seek(to: time) }
-                        }
-                        .frame(height: 260)
-                    } else {
-                        Text(plain)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+            if let lines = info.syncedLyrics, !lines.isEmpty {
+                SyncedLyricsView(lines: lines, time: currentTime) { time in
+                    Haptics.tap()
+                    Task { @MainActor in player.seek(to: time) }
                 }
-                .padding(.top, 6)
-            } label: {
-                Label("Lyrics", systemImage: "quote.bubble")
-                    .font(.subheadline.weight(.semibold))
+                .id(player.currentTrack?.id)
+            } else {
+                ScrollView {
+                    Text(verbatim: plain)
+                        .font(.title3.weight(.medium))
+                        .lineSpacing(8)
+                        .foregroundStyle(.white.opacity(0.9))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(24)
+                }
             }
-            .tint(.secondary)
-            .padding(.horizontal, 4)
+        } else {
+            EmptyStateView(title: "No Lyrics", systemImage: "quote.bubble",
+                           message: "No lyrics were found for this track.")
         }
     }
 
@@ -253,58 +307,40 @@ struct PlayerView: View {
         return formatter
     }()
 
-    private var artworkView: some View {
-        Group {
-            if let cover = player.currentTrack.flatMap({ artwork.image(for: $0) }) {
-                Image(uiImage: cover).resizable().scaledToFill()
-            } else {
-                Image(systemName: "music.note")
-                    .font(.system(size: 90))
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.secondary.opacity(0.12))
-            }
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .frame(maxWidth: 300, maxHeight: 300)
-        .clipShape(RoundedRectangle(cornerRadius: 20))
-        .shadow(color: .black.opacity(0.2), radius: 12, y: 6)
-    }
-
     private var infoRow: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                if isLoading {
-                    ProgressView()
-                } else {
-                    Text(title)
-                        .font(.title3.weight(.semibold))
+                titleText
+                    .font(.title3.bold())
+                    .lineLimit(1)
+                if let artist {
+                    Text(verbatim: artist)
+                        .font(.body)
+                        .foregroundStyle(.white.opacity(0.65))
                         .lineLimit(1)
                 }
-                Text(subtitleText)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
                 // Shown only when the fuller catalog summary isn't (it would repeat
                 // the album/year/genre otherwise).
                 if player.currentCatalogInfo == nil, let albumYear = albumYearText {
                     Text(albumYear)
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.white.opacity(0.5))
                         .lineLimit(1)
                 }
+                formatBadges
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
 
             if let track = player.currentTrack {
                 Button {
+                    Haptics.tap()
                     playlists.toggleFavorite(track)
                 } label: {
-                    Image(systemName: playlists.isFavorite(track) ? "star.fill" : "star")
-                        .font(.title3)
-                        .foregroundStyle(playlists.isFavorite(track) ? Color.yellow : Color.secondary)
+                    PlayerRoundIcon(systemImage: playlists.isFavorite(track) ? "star.fill" : "star",
+                                    color: playlists.isFavorite(track) ? .yellow : .white)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressScaleStyle())
+                .accessibilityLabel(playlists.isFavorite(track) ? "Remove from Favorites" : "Add to Favorites")
 
                 Menu {
                     Button {
@@ -319,23 +355,37 @@ struct PlayerView: View {
                               systemImage: playlists.isFavorite(track) ? "star.slash" : "star")
                     }
                 } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                        .frame(width: 30, height: 30)
-                        .contentShape(Rectangle())
+                    PlayerRoundIcon(systemImage: "ellipsis")
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("More")
             }
         }
-        .padding(.horizontal, 4)
     }
 
-    private var subtitleText: String {
-        var parts: [String] = []
-        if let artist { parts.append(artist) }
-        if let sampleRate { parts.append(AudioFormatReader.formatSampleRate(sampleRate)) }
-        return parts.joined(separator: " · ")
+    /// A track's title is shown as is; only the placeholder is translated.
+    private var titleText: Text {
+        if let track = player.currentTrack { return Text(verbatim: track.title) }
+        return Text("Not Playing")
+    }
+
+    /// The track's rate, and whether the output runs at it.
+    @ViewBuilder
+    private var formatBadges: some View {
+        if player.currentTrack != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                if let label = player.dopLabel.map({ "\($0) DoP" }) ?? player.dsdPCMLabel
+                    ?? sampleRate.map({ AudioFormatReader.formatSampleRate($0) }) {
+                    Text(verbatim: label)
+                        .font(.caption2.weight(.semibold))
+                        .monospacedDigit()
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.white.opacity(0.16)))
+                }
+                rateMatchBadge
+            }
+        }
     }
 
     /// Album title, release year, and genre, shown small below the title when
@@ -355,43 +405,27 @@ struct PlayerView: View {
         return min(max(time, 0), scrubberMax)
     }
 
-    /// A knob-less progress bar (just a track + fill) that's still draggable to
-    /// seek, matching the floating bar / Apple Music style.
+    /// The position bar with elapsed and remaining time; drag to seek.
     private var scrubber: some View {
-        VStack(spacing: 6) {
-            GeometryReader { geo in
-                let width = geo.size.width
-                let progress = scrubberMax > 0 ? CGFloat(displayedTime / scrubberMax) : 0
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.secondary.opacity(0.25))
-                    Capsule().fill(Color.accentColor)
-                        .frame(width: max(0, min(progress, 1)) * width)
-                }
-                .frame(height: 5)
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            isScrubbing = true
-                            let ratio = max(0, min(value.location.x / max(width, 1), 1))
-                            scrubTime = Double(ratio) * scrubberMax
-                        }
-                        .onEnded { _ in
-                            let target = scrubTime
-                            isScrubbing = false
-                            Task { @MainActor in player.seek(to: target) }
-                        }
-                )
+        let known = duration.isFinite && duration > 0
+        return VStack(spacing: 2) {
+            SlimBar(fraction: displayedTime / scrubberMax, label: "Position", isEnabled: known) { value in
+                isScrubbing = true
+                scrubTime = value * scrubberMax
+            } onRelease: { value in
+                let target = value * scrubberMax
+                isScrubbing = false
+                currentTime = target
+                Haptics.tap()
+                Task { @MainActor in player.seek(to: target) }
             }
-            .frame(height: 16)
             HStack {
-                Text(timeString(displayedTime))
+                Text(verbatim: timeString(displayedTime))
                 Spacer()
-                Text(timeString(duration))
+                Text(verbatim: known ? "-" + timeString(max(0, duration - displayedTime)) : "--:--")
             }
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.secondary)
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.white.opacity(0.6))
         }
     }
 
@@ -402,81 +436,109 @@ struct PlayerView: View {
                 Haptics.tap()
                 Task { @MainActor in player.toggleShuffle() }
             } label: {
-                Image(systemName: "shuffle")
-                    .font(.title3)
-                    .foregroundStyle(isShuffled ? Color.accentColor : .secondary)
+                modeIcon("shuffle", isOn: isShuffled)
             }
-
-            Spacer()
-
-            HStack(spacing: 36) {
+            .accessibilityLabel("Shuffle")
+            .accessibilityAddTraits(isShuffled ? .isSelected : [])
+            Spacer(minLength: 0)
+            Button {
+                Haptics.tap()
+                Task { @MainActor in player.previous() }
+            } label: {
+                transportIcon("backward.fill", size: 30)
+            }
+            .disabled(!canGoPrevious)
+            .opacity(canGoPrevious ? 1 : 0.35)
+            .accessibilityLabel("Previous Track")
+            Spacer(minLength: 0)
+            if isLoading {
+                // Preparing the track — a spinner you can tap to give up (e.g. the music
+                // server can't be reached from this network).
+                Button { Haptics.tap(); Task { @MainActor in player.cancelLoading() } } label: {
+                    ZStack {
+                        ProgressView().controlSize(.large).tint(.white)
+                        Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
+                    }
+                    .frame(width: 64, height: 60)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Cancel loading")
+            } else {
                 Button {
                     Haptics.tap()
-                    Task { @MainActor in player.previous() }
+                    Task { @MainActor in player.togglePlayPause() }
                 } label: {
-                    Image(systemName: "backward.fill").font(.title)
+                    transportIcon(isPlaying ? "pause.fill" : "play.fill", size: 50)
                 }
-                .disabled(!canGoPrevious)
-
-                if isLoading {
-                    // Preparing the track — a spinner you can tap to give up (e.g. the music
-                    // server can't be reached from this network).
-                    Button { Haptics.tap(); Task { @MainActor in player.cancelLoading() } } label: {
-                        ZStack {
-                            ProgressView().controlSize(.large)
-                            Image(systemName: "xmark").font(.system(size: 14, weight: .bold))
-                        }
-                        .frame(width: 60, height: 60)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Cancel loading")
-                } else {
-                    Button {
-                        Haptics.tap()
-                        Task { @MainActor in player.togglePlayPause() }
-                    } label: {
-                        Image(systemName: isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 60))
-                    }
-                }
-
-                Button {
-                    Haptics.tap()
-                    Task { @MainActor in player.next() }
-                } label: {
-                    Image(systemName: "forward.fill").font(.title)
-                }
-                .disabled(!canGoNext)
+                .accessibilityLabel(isPlaying ? "Pause" : "Play")
             }
-
-            Spacer()
-
+            Spacer(minLength: 0)
+            Button {
+                Haptics.tap()
+                Task { @MainActor in player.next() }
+            } label: {
+                transportIcon("forward.fill", size: 30)
+            }
+            .disabled(!canGoNext)
+            .opacity(canGoNext ? 1 : 0.35)
+            .accessibilityLabel("Next Track")
+            Spacer(minLength: 0)
             Button {
                 Haptics.tap()
                 Task { @MainActor in player.cycleRepeatMode() }
             } label: {
-                Image(systemName: repeatMode == .one ? "repeat.1" : "repeat")
-                    .font(.title3)
-                    .foregroundStyle(repeatMode == .off ? .secondary : Color.accentColor)
+                modeIcon(repeatMode == .one ? "repeat.1" : "repeat", isOn: repeatMode != .off)
             }
+            .accessibilityLabel("Repeat")
+            .accessibilityAddTraits(repeatMode != .off ? .isSelected : [])
         }
-        .buttonStyle(.plain)
-        .padding(.horizontal, 8)
+        .buttonStyle(PressScaleStyle())
     }
 
-    /// Output-route (AirPlay) button — choose where sound is sent.
-    private var outputRow: some View {
-        HStack {
-            AudioRoutePickerButton()
-                .frame(width: 42, height: 42)
-            Text("Output")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer()
-            rateMatchBadge
+    private func transportIcon(_ name: String, size: CGFloat) -> some View {
+        Image(systemName: name)
+            .font(.system(size: size))
+            .contentTransition(.symbolEffect(.replace))
+            .frame(width: 64, height: 60)
+            .contentShape(Rectangle())
+    }
+
+    private func modeIcon(_ name: String, isOn: Bool) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(.white.opacity(isOn ? 1 : 0.5))
+            .frame(width: 36, height: 36)
+            .background { if isOn { Circle().fill(Color.white.opacity(0.2)) } }
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+
+    /// Lyrics, where sound is sent (AirPlay), and the queue.
+    private var actionRow: some View {
+        HStack(spacing: 4) {
+            Button {
+                Haptics.tap()
+                if isWide { panel = panel == .lyrics ? nil : .lyrics } else { showingLyrics = true }
+            } label: {
+                PlayerActionLabel(title: "Lyrics", systemImage: "quote.bubble", isOn: isWide && panel == .lyrics)
+            }
+            VStack(spacing: 3) {
+                AudioRoutePickerButton(tint: UIColor.white.withAlphaComponent(0.7))
+                    .frame(width: 44, height: 26)
+                Text("Output")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity)
+            Button {
+                Haptics.tap()
+                if isWide { panel = panel == .queue ? nil : .queue } else { showingQueue = true }
+            } label: {
+                PlayerActionLabel(title: "Queue", systemImage: "list.bullet", isOn: isWide && panel == .queue)
+            }
         }
-        .padding(.horizontal, 4)
+        .buttonStyle(PressScaleStyle())
     }
 
     /// Whether the DAC runs at the track's own sample rate (no resampling by the system).
@@ -517,6 +579,15 @@ struct PlayerView: View {
                     .font(.headline)
                 Spacer()
                 Menu {
+                    if let onShowQueue {
+                        Button {
+                            showingQueue = false
+                            dismiss()
+                            onShowQueue()
+                        } label: {
+                            Label("Show Full Queue", systemImage: "list.bullet")
+                        }
+                    }
                     Button(role: .destructive) {
                         let indices = upcoming.map { $0.offset }
                         Task { @MainActor in player.removeFromQueue(at: IndexSet(indices)) }
@@ -571,6 +642,7 @@ struct PlayerView: View {
                                 .reorderGrip(index: item.offset, dragging: $draggingUpcoming, title: item.element.title)
                         }
                         .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                        .listRowBackground(Color.clear)
                         // Touch and hold, then drag to reorder; `item.offset` is the queue index.
                         .reorderDropTarget(index: item.offset, dragging: $draggingUpcoming) { from, to in
                             Task { @MainActor in player.moveQueue(fromOffsets: IndexSet(integer: from), toOffset: to) }
@@ -581,6 +653,7 @@ struct PlayerView: View {
                     }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
             }
         }
     }
@@ -609,7 +682,7 @@ struct PlayerView: View {
             } label: {
                 Label("Play Now", systemImage: "play.fill")
             }
-            Button { trackToAdd = track } label: {
+            Button { if showingQueue { queueTrackToAdd = track } else { trackToAdd = track } } label: {
                 Label("Add to Playlist", systemImage: "text.badge.plus")
             }
             Button(role: playlists.isFavorite(track) ? .destructive : nil) {
@@ -663,7 +736,6 @@ struct PlayerView: View {
 
     private func refreshFromPlayer() {
         isLoading = player.isLoading
-        title = player.currentTrack?.title ?? "Not Playing"
         artist = player.currentTrack?.artistLine
         album = player.currentTrack?.album
         year = player.currentTrack?.year
@@ -696,19 +768,23 @@ private struct SyncedLyricsView: View {
         let current = LyricsLookup.lineIndex(in: lines, at: time)
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                LazyVStack(alignment: .leading, spacing: 18) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                        Text(line.text.isEmpty ? "♪" : line.text)
-                            .font(index == current ? .body.weight(.semibold) : .body)
-                            .foregroundStyle(index == current ? Color.primary : Color.secondary)
+                        Text(verbatim: line.text.isEmpty ? "♪" : line.text)
+                            .font(.title2.bold())
+                            .foregroundStyle(.white.opacity(index == current ? 1 : 0.35))
+                            .scaleEffect(index == current ? 1 : 0.97, anchor: .leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                             .onTapGesture { onSeek(line.time) }
                             .id(index)
                     }
                 }
-                .padding(.vertical, 8)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 32)
+                .animation(.easeOut(duration: 0.25), value: current)
             }
+            .scrollIndicators(.hidden)
             .onChange(of: current) { _, new in
                 guard let new else { return }
                 withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(new, anchor: .center) }

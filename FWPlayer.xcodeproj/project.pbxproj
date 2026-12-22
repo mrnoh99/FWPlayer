@@ -75,6 +75,14 @@
 			isa = PBXBuildFile;
 			fileRef = AF4ECFB41F7E49F997A46612 /* Haptics.swift */;
 		};
+		985DA8CE790770E72255CAE5 /* SettingsView.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 6BD8BDFD504E3E8EE3C8D036 /* SettingsView.swift */;
+		};
+		15D31D5F2D8ABA0C8326A579 /* PlayerStyle.swift in Sources */ = {
+			isa = PBXBuildFile;
+			fileRef = 37C31A5BA508182C48ABBB6E /* PlayerStyle.swift */;
+		};
 		4CC365A897A3440D800A2773 /* Track.swift in Sources */ = {
 			isa = PBXBuildFile;
 			fileRef = 0BD324DA55834C88AF757E4D /* Track.swift */;
@@ -585,6 +593,18 @@
 			path = Haptics.swift;
 			sourceTree = "<group>";
 		};
+		6BD8BDFD504E3E8EE3C8D036 /* SettingsView.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = SettingsView.swift;
+			sourceTree = "<group>";
+		};
+		37C31A5BA508182C48ABBB6E /* PlayerStyle.swift */ = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = PlayerStyle.swift;
+			sourceTree = "<group>";
+		};
 		B6CADD713AA54A11A25FFB9E /* CDDiscLookup.swift */ = {
 			isa = PBXFileReference;
 			lastKnownFileType = sourcecode.swift;
@@ -905,6 +925,8 @@
 				F18CFBDB72C54D6985ED2E3B /* FolderBrowserView.swift */,
 				AADCEEC53EE247FBB1C47955 /* FolderPicker.swift */,
 				AF4ECFB41F7E49F997A46612 /* Haptics.swift */,
+				6BD8BDFD504E3E8EE3C8D036 /* SettingsView.swift */,
+				37C31A5BA508182C48ABBB6E /* PlayerStyle.swift */,
 				0AE6AAFADEBE4212AA529463 /* HistoryView.swift */,
 				B7F45730E6824BBDBE753E39 /* ListFocusBehavior.swift */,
 				FF45EFB3D71C4976A3F5DC44 /* NowPlayingBar.swift */,
@@ -1234,6 +1256,8 @@
 				3D32168AE0F04D888B1ACB30 /* FolderBrowserView.swift in Sources */,
 				5E407C3CCE3D48298DFE98D1 /* FolderPicker.swift in Sources */,
 				405D69A872964CC1BD0D2745 /* Haptics.swift in Sources */,
+				985DA8CE790770E72255CAE5 /* SettingsView.swift in Sources */,
+				15D31D5F2D8ABA0C8326A579 /* PlayerStyle.swift in Sources */,
 				220B36E808F64D1CBD0F439C /* HistoryView.swift in Sources */,
 				8D26E92789504395BD63A72D /* ListFocusBehavior.swift in Sources */,
 				E5C6A92647654A9786E67649 /* NowPlayingBar.swift in Sources */,
@@ -1344,7 +1368,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 76;
+				CURRENT_PROJECT_VERSION = 77;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -1412,7 +1436,7 @@
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 76;
+				CURRENT_PROJECT_VERSION = 77;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

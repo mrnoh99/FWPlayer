@@ -23,7 +23,7 @@ struct ContentView: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var selection: SidebarSelection?
-    @State private var diagnosticsCopied = false
+    @State private var showingSettings = false
     @State private var showingFolderPicker = false
     @State private var showingAddSMB = false
     @State private var showingPlayer = false
@@ -90,6 +90,11 @@ struct ContentView: View {
                 try? registry.addLocalFolder(url: url)
             }
             .ignoresSafeArea()
+        }
+        .sheet(isPresented: $showingSettings) {
+            SettingsView()
+                .environmentObject(player)
+                .environmentObject(remoteServer)
         }
         .sheet(isPresented: $showingAddSMB) {
             AddSMBServerView()
@@ -240,139 +245,24 @@ struct ContentView: View {
                 }
             }
 
-            Section("Output") {
-                Toggle(isOn: $player.bitPerfectMode) {
-                    Label("Bit-Perfect Mode", systemImage: "waveform")
-                }
-                Text("Locks FWPlayer's volume at 100% so samples reach your DAC unaltered; remote volume changes are ignored. Set the listening level on your DAC or amp, and keep the device volume at maximum.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Toggle(isOn: $player.liveDSD) {
-                    Label("Instant DSD", systemImage: "bolt.fill")
-                }
-                Text("Plays DSD while it is being prepared instead of converting the whole file first — no wait and no temporary file. The old path is used if this can't start.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Toggle(isOn: $player.skipUnplayable) {
-                    Label("Skip Unplayable Tracks", systemImage: "forward.end.alt")
-                }
-                Text("When a track can't be opened (its drive or server isn't there, the file moved), go on to the next one with a short note instead of stopping with an alert. If every track fails, playback stops and says why.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Toggle(isOn: $player.dsdOverDoP) {
-                    Label("DSD over USB (DoP)", systemImage: "waveform.badge.magnifyingglass")
-                }
-                Text("Sends DSD64/128 to a USB DAC as bit-exact DoP. Turn it off for a DAC that doesn't decode DoP (it would play as loud noise): DSD is then converted to PCM instead.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Toggle(isOn: $player.streamFLAC) {
-                    Label("Stream FLAC / WAV / AIFF", systemImage: "arrow.down.circle.dashed")
-                }
-                Text("Plays FLAC, WAV and AIFF with the built-in player: from a network share while they are read (no download first), and from this device or an external drive with automatic retry if the drive stalls. The normal download is used if this can't start.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                #if targetEnvironment(macCatalyst)
-                Toggle(isOn: $player.autoSampleRate) {
-                    Label("Match DAC Sample Rate", systemImage: "dial.medium")
-                }
-                Text("Switches the Mac's output device to each track's sample rate automatically (a rate the DAC doesn't support falls back to a multiple of it, e.g. 44.1 → 88.2 kHz).")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                #endif
-                #if targetEnvironment(macCatalyst)
-                bitPerfectStatus
-                #else
-                if player.bitPerfectMode || player.isDoPPlayback || player.dsdPCMLabel != nil {
-                    bitPerfectStatus
-                }
-                #endif
+            #if targetEnvironment(macCatalyst)
+            Section("Output") { OutputStatusView() }
+            #else
+            if player.bitPerfectMode || player.isDoPPlayback || player.dsdPCMLabel != nil {
+                Section("Output") { OutputStatusView() }
             }
-
-            Section("Remote") {
-                Label {
-                    HStack {
-                        Text(remoteServer.isListening ? "Discoverable" : "Not advertising")
-                        Spacer()
-                        Circle()
-                            .fill(remoteServer.isListening ? Color.green : Color.orange)
-                            .frame(width: 8, height: 8)
-                    }
-                } icon: {
-                    Image(systemName: remoteServer.isListening ? "antenna.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right.slash")
-                }
-                if let status = remoteServer.networkStatus {
-                    Text(status)
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                }
-                Toggle(isOn: $remoteServer.requiresPIN) {
-                    Label("Require PIN", systemImage: "lock")
-                }
-                if remoteServer.requiresPIN {
-                    HStack {
-                        Text("PIN")
-                        Text(remoteServer.displayPIN)
-                            .font(.title3.monospacedDigit().weight(.semibold))
-                            .textSelection(.enabled)
-                        Spacer()
-                    }
-                    Text("The PIN is fixed. Enter it once in FWPlayer Remote; it is remembered after that.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Text("Any device on this network can control playback and browse the library.")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                }
-                Toggle(isOn: $player.backgroundRemoteEnabled) {
-                    Label("Stay on in background", systemImage: "wifi")
-                }
-                Text("Keeps FWPlayer reachable by the remote with the screen off, so playback can be controlled without waking this device. Uses more battery.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Lyrics") {
-                Toggle(isOn: $player.onlineLyrics) {
-                    Label("Find Lyrics Online", systemImage: "quote.bubble")
-                }
-                Text("For tracks without lyrics in the file, looks them up on LRCLIB (lrclib.net) by title, artist, album and length.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            Section("Diagnostics") {
-                Button {
-                    #if canImport(UIKit)
-                    UIPasteboard.general.string = DiagnosticsLog.shared.text()
-                    #endif
-                    diagnosticsCopied = true
-                    // The confirmation lasts a moment, then the button is ready to copy again
-                    // (the log keeps growing while you listen).
-                    Task { @MainActor in
-                        try? await Task.sleep(nanoseconds: 2_000_000_000)
-                        diagnosticsCopied = false
-                    }
-                } label: {
-                    Label(diagnosticsCopied ? "Copied (\(DiagnosticsLog.shared.count) events) — paste it into a message"
-                                            : "Copy diagnostics log (\(DiagnosticsLog.shared.count) events)",
-                          systemImage: diagnosticsCopied ? "checkmark" : "doc.on.clipboard")
-                }
-                Button(role: .destructive) {
-                    DiagnosticsLog.shared.clear()
-                    diagnosticsCopied = false
-                } label: {
-                    Label("Clear log", systemImage: "trash")
-                }
-                Text("Records which way each track played, streams that couldn't open, retried reads and sample-rate changes, so a problem can be traced. Nothing leaves the device unless you paste it somewhere.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
+            #endif
         }
         .scrollContentBackground(.hidden)
         .background(sidebarGlass)
         .navigationTitle("FWPlayer")
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button { showingSettings = true } label: {
+                    Label("Settings", systemImage: "gearshape")
+                }
+                .keyboardShortcut(",")
+            }
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button {
@@ -394,79 +284,6 @@ struct ContentView: View {
                 } label: {
                     Image(systemName: "plus")
                 }
-            }
-        }
-    }
-
-    /// The notice for a track the output isn't running at the rate of. When the device's
-    /// own maximum is known and below the track's rate, say so plainly instead of guessing.
-    private static func rateMismatchText(output: String, file: Double, player: AudioPlayer) -> String {
-        let fileText = AudioFormatReader.formatSampleRate(file)
-        if let top = player.outputDeviceMaxRate, top + 1 < file {
-            let name = player.outputDeviceSummary.map { String($0.split(separator: "(").first ?? "").trimmingCharacters(in: .whitespaces) }
-            return "This track is \(fileText), but \(name.flatMap { $0.isEmpty ? nil : $0 } ?? "the output device") supports up to \(AudioFormatReader.formatSampleRate(top)). It is converted down to match (output \(output))."
-        }
-        return "Output \(output) ≠ track \(fileText) — the system is resampling."
-            + (player.outputDeviceSummary.map { " Device: \($0)." } ?? "")
-    }
-
-    /// Whether the hardware is running at the playing track's native rate.
-    @ViewBuilder
-    private var bitPerfectStatus: some View {
-        if let route = player.outputRoute {
-            if route.canBeBitPerfect {
-                Label("Output: \(route.name) (\(route.kindDescription))", systemImage: "cable.connector")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            } else {
-                Label("Output: \(route.name) (\(route.kindDescription)) — runs at a fixed rate or through a codec, so it can't be bit-perfect. Connect a USB DAC.",
-                      systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.orange)
-            }
-        }
-        if let pcm = player.dsdPCMLabel {
-            Label("Playing \(pcm) converted to PCM. DoP (bit-exact DSD) needs a USB DAC with the system volume at maximum.",
-                  systemImage: "waveform")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        if let dop = player.dopLabel {
-            Label("Playing \(dop) as DoP — volume is locked at 100%. Keep the system volume at maximum.",
-                  systemImage: "waveform.circle")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        if player.bitPerfectMode || player.isDoPPlayback, let volume = player.systemVolume, volume < 0.999 {
-            Label("System volume is \(Int((volume * 100).rounded()))%. A USB DAC without hardware volume is attenuated digitally, so the signal isn't bit-perfect — raise the volume to maximum.",
-                  systemImage: "speaker.wave.1.fill")
-                .font(.caption2)
-                .foregroundStyle(.orange)
-        }
-        if let reduction = player.rateReduction {
-            Label("This \(AudioFormatReader.formatSampleRate(reduction.from)) track is reduced to \(AudioFormatReader.formatSampleRate(reduction.to)) because the output did not switch to its rate, so it is not bit-perfect. Pause and play it again, or check that no other app is holding the audio output.",
-                  systemImage: "exclamationmark.triangle.fill")
-                .font(.caption2)
-                .foregroundStyle(.orange)
-        } else if let output = player.outputSampleRate {
-            let outputText = AudioFormatReader.formatSampleRate(output)
-            if player.isOutputRateMismatched, let file = player.currentTrack?.sampleRate {
-                // On a speaker/Bluetooth route the route warning above already
-                // explains the fixed rate; only blame the DAC when it is one.
-                if player.outputRoute?.canBeBitPerfect ?? true {
-                    Label(Self.rateMismatchText(output: outputText, file: file, player: player),
-                          systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption2)
-                        .foregroundStyle(.orange)
-                }
-            } else if player.currentTrack?.sampleRate != nil {
-                Label("Output matches track (\(outputText))", systemImage: "checkmark.seal.fill")
-                    .font(.caption2)
-                    .foregroundStyle(.green)
-            } else {
-                Label("Output \(outputText)", systemImage: "speaker.wave.2")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
             }
         }
     }
